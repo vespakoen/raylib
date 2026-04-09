@@ -543,7 +543,7 @@ const char *TextFormat(const char *text, ...); // Formatting of text with variab
 #elif defined(PLATFORM_DESKTOP_WIN32)
     #include "platforms/rcore_desktop_win32.c"
 #elif defined(PLATFORM_WEB)
-    #include "platforms/rcore_web.c"
+    #include "platforms/rcore_web_emscripten.c"
 #elif defined(PLATFORM_DRM)
     #include "platforms/rcore_drm.c"
 #elif defined(PLATFORM_ANDROID)

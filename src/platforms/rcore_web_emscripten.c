@@ -962,9 +962,17 @@ void SwapScreenBuffer(void)
 // Get elapsed time measure in seconds since InitTimer()
 double GetTime(void)
 {
-    double time = emscripten_get_now()*1000.0;
+    static bool baseTimeInitialized = false;
+    static double baseTimeMs = 0.0;
+    double timeMs = emscripten_get_now();
 
-    return time;
+    if (!baseTimeInitialized)
+    {
+        baseTimeMs = timeMs;
+        baseTimeInitialized = true;
+    }
+
+    return (timeMs - baseTimeMs)*1e-3;
 }
 
 // Open URL with default system browser (if available)
@@ -1445,22 +1453,133 @@ static void WindowDropCallback(GLFWwindow *window, int count, const char **paths
 */
 
 // Emscripten: Called on key events
-// TODO: keyCodes should be mapped to raylib/GLFW3 Key values
+static int EmscriptenKeyboardKeyMap(const EmscriptenKeyboardEvent *keyboardEvent)
+{
+    typedef struct {
+        const char *code;
+        int key;
+    } EmscriptenKeyMapEntry;
+
+    static const EmscriptenKeyMapEntry specialKeys[] = {
+        { "Quote", KEY_APOSTROPHE },
+        { "Comma", KEY_COMMA },
+        { "Minus", KEY_MINUS },
+        { "Period", KEY_PERIOD },
+        { "Slash", KEY_SLASH },
+        { "Semicolon", KEY_SEMICOLON },
+        { "Equal", KEY_EQUAL },
+        { "BracketLeft", KEY_LEFT_BRACKET },
+        { "Backslash", KEY_BACKSLASH },
+        { "BracketRight", KEY_RIGHT_BRACKET },
+        { "Backquote", KEY_GRAVE },
+        { "Space", KEY_SPACE },
+        { "Escape", KEY_ESCAPE },
+        { "Enter", KEY_ENTER },
+        { "Tab", KEY_TAB },
+        { "Backspace", KEY_BACKSPACE },
+        { "Insert", KEY_INSERT },
+        { "Delete", KEY_DELETE },
+        { "ArrowRight", KEY_RIGHT },
+        { "ArrowLeft", KEY_LEFT },
+        { "ArrowDown", KEY_DOWN },
+        { "ArrowUp", KEY_UP },
+        { "PageUp", KEY_PAGE_UP },
+        { "PageDown", KEY_PAGE_DOWN },
+        { "Home", KEY_HOME },
+        { "End", KEY_END },
+        { "CapsLock", KEY_CAPS_LOCK },
+        { "ScrollLock", KEY_SCROLL_LOCK },
+        { "NumLock", KEY_NUM_LOCK },
+        { "PrintScreen", KEY_PRINT_SCREEN },
+        { "Pause", KEY_PAUSE },
+        { "ShiftLeft", KEY_LEFT_SHIFT },
+        { "ControlLeft", KEY_LEFT_CONTROL },
+        { "AltLeft", KEY_LEFT_ALT },
+        { "MetaLeft", KEY_LEFT_SUPER },
+        { "OSLeft", KEY_LEFT_SUPER },
+        { "ShiftRight", KEY_RIGHT_SHIFT },
+        { "ControlRight", KEY_RIGHT_CONTROL },
+        { "AltRight", KEY_RIGHT_ALT },
+        { "MetaRight", KEY_RIGHT_SUPER },
+        { "OSRight", KEY_RIGHT_SUPER },
+        { "ContextMenu", KEY_KB_MENU },
+        { "NumpadDecimal", KEY_KP_DECIMAL },
+        { "NumpadDivide", KEY_KP_DIVIDE },
+        { "NumpadMultiply", KEY_KP_MULTIPLY },
+        { "NumpadSubtract", KEY_KP_SUBTRACT },
+        { "NumpadAdd", KEY_KP_ADD },
+        { "NumpadEnter", KEY_KP_ENTER },
+        { "NumpadEqual", KEY_KP_EQUAL },
+        { "BrowserBack", KEY_BACK },
+        { "AudioVolumeUp", KEY_VOLUME_UP },
+        { "VolumeUp", KEY_VOLUME_UP },
+        { "AudioVolumeDown", KEY_VOLUME_DOWN },
+        { "VolumeDown", KEY_VOLUME_DOWN }
+    };
+
+    const char *code = keyboardEvent->code;
+    size_t code_length = strlen(code);
+
+    if ((code_length == 4) && (strncmp(code, "Key", 3) == 0) &&
+        (code[3] >= 'A') && (code[3] <= 'Z'))
+    {
+        return code[3];
+    }
+
+    if ((code_length == 6) && (strncmp(code, "Digit", 5) == 0) &&
+        (code[5] >= '0') && (code[5] <= '9'))
+    {
+        return KEY_ZERO + (code[5] - '0');
+    }
+
+    if ((code_length == 7) && (strncmp(code, "Numpad", 6) == 0) &&
+        (code[6] >= '0') && (code[6] <= '9'))
+    {
+        return KEY_KP_0 + (code[6] - '0');
+    }
+
+    if ((code_length >= 2) && (code[0] == 'F'))
+    {
+        int functionKey = 0;
+        for (size_t i = 1; i < code_length; i++)
+        {
+            if ((code[i] < '0') || (code[i] > '9'))
+            {
+                functionKey = 0;
+                break;
+            }
+
+            functionKey = functionKey*10 + (code[i] - '0');
+        }
+
+        if ((functionKey >= 1) && (functionKey <= 12)) return KEY_F1 + functionKey - 1;
+    }
+
+    for (size_t i = 0; i < sizeof(specialKeys)/sizeof(specialKeys[0]); i++)
+    {
+        if (strcmp(code, specialKeys[i].code) == 0) return specialKeys[i].key;
+    }
+
+    return (int)keyboardEvent->keyCode;
+}
+
 static EM_BOOL EmscriptenKeyboardCallback(int eventType, const EmscriptenKeyboardEvent *keyboardEvent, void *userData)
 {
+    int raylib_key = EmscriptenKeyboardKeyMap(keyboardEvent);
+
     switch (eventType)
     {
         case EMSCRIPTEN_EVENT_KEYPRESS:
         {
-            if (keyboardEvent->repeat) CORE.Input.Keyboard.keyRepeatInFrame[keyboardEvent->keyCode] = 1;
+            if (keyboardEvent->repeat) CORE.Input.Keyboard.keyRepeatInFrame[raylib_key] = 1;
         } break;
         case EMSCRIPTEN_EVENT_KEYDOWN:
         {
-            CORE.Input.Keyboard.currentKeyState[keyboardEvent->keyCode] = 1;
+            CORE.Input.Keyboard.currentKeyState[raylib_key] = 1;
         } break;
         case EMSCRIPTEN_EVENT_KEYUP:
         {
-            CORE.Input.Keyboard.currentKeyState[keyboardEvent->keyCode] = 0;
+            CORE.Input.Keyboard.currentKeyState[raylib_key] = 0;
         } break;
         default: break;
     }
@@ -1559,8 +1678,8 @@ static EM_BOOL EmscriptenMouseMoveCallback(int eventType, const EmscriptenMouseE
     else
     {
         // Get mouse position in canvas CSS pixels
-        float mouseCssX = (float)mouseEvent->canvasX;
-        float mouseCssY = (float)mouseEvent->canvasY;
+        float mouseCssX = (float)mouseEvent->targetX;
+        float mouseCssY = (float)mouseEvent->targetY;
 
         // Get canvas sizes
         double cssWidth = 0.0;
@@ -1620,8 +1739,9 @@ static EM_BOOL EmscriptenMouseWheelCallback(int eventType, const EmscriptenWheel
 {
     if (eventType == EMSCRIPTEN_EVENT_WHEEL)
     {
-        CORE.Input.Mouse.currentWheelMove.x = (float)wheelEvent->deltaX;
-        CORE.Input.Mouse.currentWheelMove.y = (float)wheelEvent->deltaY;
+        const float wheelScale = 1.0f/3.0f;
+        CORE.Input.Mouse.currentWheelMove.x = (float)wheelEvent->deltaX*wheelScale;
+        CORE.Input.Mouse.currentWheelMove.y = (float)-wheelEvent->deltaY*wheelScale;
     }
 
     return 1; // The event was consumed by the callback handler
